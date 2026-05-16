@@ -1,10 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  signOut,
-  onAuthStateChanged,
-  updateProfile,
+  createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  signOut, onAuthStateChanged, updateProfile,
 } from 'firebase/auth';
 import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, toEmail, fromEmail } from '../firebase.js';
@@ -12,14 +9,20 @@ import { auth, db, toEmail, fromEmail } from '../firebase.js';
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser]       = useState(null);   // { uid, username, email }
+  const [user, setUser]       = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        const username = firebaseUser.displayName || fromEmail(firebaseUser.email);
-        setUser({ uid: firebaseUser.uid, username, email: firebaseUser.email });
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (fbUser) {
+        const username = fbUser.displayName || fromEmail(fbUser.email);
+        // Try to get wallet from Firestore
+        let walletAddress = '';
+        try {
+          const snap = await getDoc(doc(db, 'users', fbUser.uid));
+          if (snap.exists()) walletAddress = snap.data().walletAddress || '';
+        } catch {}
+        setUser({ uid: fbUser.uid, username, email: fbUser.email, walletAddress });
       } else {
         setUser(null);
       }
@@ -28,34 +31,29 @@ export function AuthProvider({ children }) {
     return unsub;
   }, []);
 
-  // Register: only needs username + password + confirmPassword
-  async function register(username, password) {
+  async function register(username, password, walletAddress) {
     const email = toEmail(username);
     const cred  = await createUserWithEmailAndPassword(auth, email, password);
-
-    // Set display name so we can read it back without Firestore
     await updateProfile(cred.user, { displayName: username });
-
-    // Save profile to Firestore
     await setDoc(doc(db, 'users', cred.user.uid), {
-      username,
-      email,
-      wins: 0,
-      totalGames: 0,
-      totalDeaths: 0,
+      username, email, walletAddress: walletAddress || '',
+      wins: 0, totalGames: 0, totalDeaths: 0, totalEarned: 0,
       createdAt: serverTimestamp(),
     });
-
-    setUser({ uid: cred.user.uid, username, email });
+    setUser({ uid: cred.user.uid, username, email, walletAddress: walletAddress || '' });
     return cred.user;
   }
 
-  // Login: only needs username + password
   async function login(username, password) {
     const email = toEmail(username);
     const cred  = await signInWithEmailAndPassword(auth, email, password);
-    const displayName = cred.user.displayName || fromEmail(cred.user.email);
-    setUser({ uid: cred.user.uid, username: displayName, email: cred.user.email });
+    const username2 = cred.user.displayName || fromEmail(cred.user.email);
+    let walletAddress = '';
+    try {
+      const snap = await getDoc(doc(db, 'users', cred.user.uid));
+      if (snap.exists()) walletAddress = snap.data().walletAddress || '';
+    } catch {}
+    setUser({ uid: cred.user.uid, username: username2, email: cred.user.email, walletAddress });
     return cred.user;
   }
 

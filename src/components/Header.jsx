@@ -9,43 +9,69 @@ export default function Header() {
   const isGame    = location.pathname === '/game';
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Floating timer state — polls /api/stats
-  const [timerInfo, setTimerInfo] = useState(null);
+  // Stats from server — polled every 2 seconds
+  const [stats, setStats]       = useState(null);
+  // Locally ticking countdown derived from phaseEndsAt
+  const [display, setDisplay]   = useState({ text: '🌋 Connecting...', cls: 'timer-waiting' });
 
   useEffect(() => {
+    let phaseEndsAt = 0;
+    let phase       = 'waiting';
+
     function fetchStats() {
       fetch('/api/stats')
         .then(r => r.json())
-        .then(d => setTimerInfo(d))
+        .then(d => {
+          setStats(d);
+          phaseEndsAt = d.phaseEndsAt || 0;
+          phase       = d.phase;
+        })
         .catch(() => {});
     }
+
     fetchStats();
-    const id = setInterval(fetchStats, 2000);
-    return () => clearInterval(id);
+    const pollId = setInterval(fetchStats, 3000);
+
+    // Local tick every second for smooth countdown
+    const tickId = setInterval(() => {
+      const secs = phaseEndsAt
+        ? Math.max(0, Math.round((phaseEndsAt - Date.now()) / 1000))
+        : 0;
+
+      let text, cls;
+      switch (phase) {
+        case 'lobby_open':
+          text = `🎯 Ready window: ${secs}s`;
+          cls  = 'timer-lobby';
+          break;
+        case 'countdown':
+          text = `🚀 Game starts: ${secs}s`;
+          cls  = 'timer-countdown';
+          break;
+        case 'playing':
+          text = `🔥 Game live: ${secs}s`;
+          cls  = 'timer-playing';
+          break;
+        case 'post_game':
+          text = `⏳ Next game: ${secs}s`;
+          cls  = 'timer-post';
+          break;
+        default:
+          text = '⏳ Waiting for players';
+          cls  = 'timer-waiting';
+      }
+      setDisplay({ text, cls });
+    }, 1000);
+
+    return () => { clearInterval(pollId); clearInterval(tickId); };
   }, []);
 
-  if (isGame) return null; // no header during game
+  if (isGame) return null;
 
   async function handleLogout() {
     await logout();
     navigate('/');
   }
-
-  function timerLabel() {
-    if (!timerInfo) return null;
-    const { phase, timeLeft, phaseEndsAt } = timerInfo;
-    // Calculate accurate time from server's phaseEndsAt
-    const remaining = phaseEndsAt
-      ? Math.max(0, Math.round((phaseEndsAt - Date.now()) / 1000))
-      : timeLeft;
-
-    if (phase === 'playing')   return { label: `🔥 ${remaining}s`, cls: 'timer-playing' };
-    if (phase === 'countdown') return { label: `🚀 ${remaining}s`, cls: 'timer-countdown' };
-    if (phase === 'post_game') return { label: `⏳ ${remaining}s`, cls: 'timer-post' };
-    return null;
-  }
-
-  const timer = timerLabel();
 
   return (
     <>
@@ -54,12 +80,10 @@ export default function Header() {
           🌋 <span>FLOOR IS LAVA</span>
         </Link>
 
-        {/* Floating timer — visible in header on all pages */}
-        {timer && (
-          <div className={`header-timer ${timer.cls}`}>
-            {timer.label}
-          </div>
-        )}
+        {/* Timer — ALWAYS visible */}
+        <div className={`header-timer ${display.cls}`}>
+          {display.text}
+        </div>
 
         <nav className={`header-nav ${menuOpen ? 'open' : ''}`}>
           <Link to="/how-to-play" className="nav-link" onClick={() => setMenuOpen(false)}>HOW TO PLAY</Link>
@@ -75,24 +99,18 @@ export default function Header() {
           )}
         </nav>
 
-        <button
-          className="hamburger"
-          onClick={() => setMenuOpen(o => !o)}
-          aria-label="Menu"
-        >
+        <button className="hamburger" onClick={() => setMenuOpen(o => !o)} aria-label="Menu">
           {menuOpen ? '✕' : '☰'}
         </button>
       </header>
 
-      {/* Floating pill timer — bottom of every non-game page */}
-      {timer && (
-        <div className={`floating-timer ${timer.cls}`}>
-          {timer.label}
-          {timerInfo?.phase === 'playing' && <span className="ft-sub">game live</span>}
-          {timerInfo?.phase === 'countdown' && <span className="ft-sub">starting</span>}
-          {timerInfo?.phase === 'post_game' && <span className="ft-sub">next game</span>}
-        </div>
-      )}
+      {/* Floating timer pill — always rendered at bottom-right */}
+      <div className={`floating-timer ${display.cls}`}>
+        <span className="ft-main">{display.text}</span>
+        {stats?.waiting > 0 && (
+          <span className="ft-sub">{stats.waiting} in queue</span>
+        )}
+      </div>
     </>
   );
 }

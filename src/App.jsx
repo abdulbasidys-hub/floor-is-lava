@@ -7,6 +7,7 @@ import Lobby from './pages/Lobby.jsx';
 import Game from './pages/Game.jsx';
 import Leaderboard from './pages/Leaderboard.jsx';
 import HowToPlay from './pages/HowToPlay.jsx';
+import Profile from './pages/Profile.jsx';
 
 // Guard: redirect to /auth if not logged in
 function Protected({ children }) {
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/leaderboard"  element={<Leaderboard />} />
         <Route path="/lobby"        element={<Protected><Lobby /></Protected>} />
         <Route path="/game"         element={<Protected><Game /></Protected>} />
+        <Route path="/profile/:uid"  element={<Profile />} />
         <Route path="*"             element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

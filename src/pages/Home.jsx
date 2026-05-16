@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import VideoBackground from '../components/VideoBackground.jsx';
@@ -6,54 +6,37 @@ import VideoBackground from '../components/VideoBackground.jsx';
 export default function Home() {
   const { user }  = useAuth();
   const navigate  = useNavigate();
-  const [stats, setStats]     = useState(null);
-  const [countdown, setCountdown] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [pot, setPot]     = useState(null);
+  const [timerText, setTimerText] = useState('🌋 Connecting...');
+  const [timerPhase, setTimerPhase] = useState('waiting');
 
   useEffect(() => {
-    let serverPhaseEndsAt = null;
-    let phase = 'waiting';
+    let phaseEndsAt = 0, phase = 'waiting';
 
-    function fetchStats() {
-      fetch('/api/stats')
-        .then(r => r.json())
-        .then(d => {
-          setStats(d);
-          serverPhaseEndsAt = d.phaseEndsAt || null;
-          phase = d.phase;
-        })
-        .catch(() => {});
+    function fetchAll() {
+      fetch('/api/stats').then(r=>r.json()).then(d=>{
+        setStats(d); phaseEndsAt = d.phaseEndsAt||0; phase = d.phase;
+      }).catch(()=>{});
+      fetch('/api/pot').then(r=>r.json()).then(setPot).catch(()=>{});
     }
+    fetchAll();
+    const pollId = setInterval(fetchAll, 5000);
 
-    fetchStats();
-    const pollId = setInterval(fetchStats, 5000);
-
-    // Local countdown tick — updates every second from phaseEndsAt
     const tickId = setInterval(() => {
-      if (!serverPhaseEndsAt || phase === 'waiting') {
-        setCountdown(null);
-        return;
+      const secs = phaseEndsAt ? Math.max(0, Math.round((phaseEndsAt - Date.now()) / 1000)) : 0;
+      setTimerPhase(phase);
+      switch (phase) {
+        case 'lobby_open':  setTimerText(`🎯 Ready window open — ${secs}s left`); break;
+        case 'countdown':   setTimerText(`🚀 Game starting in ${secs}s!`); break;
+        case 'playing':     setTimerText(`🔥 Game in progress — ${secs}s remaining`); break;
+        case 'post_game':   setTimerText(`⏳ Next game in ${secs}s`); break;
+        default:            setTimerText('⏳ Waiting for players to ready up');
       }
-      const secs = Math.max(0, Math.round((serverPhaseEndsAt - Date.now()) / 1000));
-      setCountdown({ phase, secs });
     }, 1000);
 
     return () => { clearInterval(pollId); clearInterval(tickId); };
   }, []);
-
-  function handlePlay() {
-    navigate(user ? '/lobby' : '/auth');
-  }
-
-  function timerDisplay() {
-    if (!countdown) return null;
-    const { phase, secs } = countdown;
-    if (phase === 'playing')   return { text: `🔥 Game live — ${secs}s remaining`,     cls: 'home-timer-playing' };
-    if (phase === 'countdown') return { text: `🚀 Game starting in ${secs}s!`,          cls: 'home-timer-countdown' };
-    if (phase === 'post_game') return { text: `⏳ Next game in ${secs}s`,               cls: 'home-timer-post' };
-    return null;
-  }
-
-  const timer = timerDisplay();
 
   return (
     <div className="page-home">
@@ -72,35 +55,27 @@ export default function Home() {
           Jump only on safe numbers — or burn.
         </p>
 
-        {/* Live timer block */}
-        {timer ? (
-          <div className={`home-timer-block ${timer.cls}`}>
-            {timer.text}
-          </div>
-        ) : (
-          <div className="home-timer-block home-timer-waiting">
-            ⏳ Waiting for players to ready up
-          </div>
-        )}
-
-        <div className="home-stats">
-          <div className="stat-pill">
-            <span className="stat-dot" />
-            {stats?.online ?? 0} online
-          </div>
-          {stats?.inGame > 0 && (
-            <div className="stat-pill">
-              🎮 {stats.inGame} in game
-            </div>
-          )}
-          {stats?.waiting > 0 && (
-            <div className="stat-pill">
-              🕐 {stats.waiting} waiting
-            </div>
-          )}
+        {/* Timer — always shows something */}
+        <div className={`home-timer-block home-timer-${timerPhase}`}>
+          {timerText}
         </div>
 
-        <button className="btn btn-lava btn-xl" onClick={handlePlay}>
+        {/* Pot */}
+        <div className="pot-display">
+          <span className="pot-label">🏆 CURRENT POT</span>
+          <span className="pot-amount">
+            {pot?.sol > 0 ? `${Number(pot.sol).toFixed(4)} SOL` : 'Accumulating...'}
+          </span>
+          <span className="pot-sub">Split equally among survivors each round</span>
+        </div>
+
+        <div className="home-stats">
+          <div className="stat-pill"><span className="stat-dot" />{stats?.online ?? 0} online</div>
+          {(stats?.inGame ?? 0) > 0 && <div className="stat-pill">🎮 {stats.inGame} in game</div>}
+          {(stats?.waiting ?? 0) > 0 && <div className="stat-pill">🕐 {stats.waiting} waiting</div>}
+        </div>
+
+        <button className="btn btn-lava btn-xl" onClick={() => navigate(user ? '/lobby' : '/auth')}>
           🌋 ENTER THE ARENA
         </button>
 
@@ -110,7 +85,7 @@ export default function Home() {
           ))}
         </div>
 
-        <a href="/how-to-play" className="how-link">How does it work? →</a>
+        <Link to="/how-to-play" className="how-link">How does it work? →</Link>
       </div>
     </div>
   );
